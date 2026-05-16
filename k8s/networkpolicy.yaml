@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: awtrix-claude-egress
+  namespace: awtrix-claude
+spec:
+  podSelector:
+    matchLabels:
+      app: awtrix-claude
+  policyTypes:
+    - Egress
+  egress:
+    # DNS resolution
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Anthropic API (api.anthropic.com:443) and token endpoint
+    - ports:
+        - port: 443
+          protocol: TCP
+    # Awtrix3 device HTTP API
+    # Tip: add an ipBlock here to restrict to your Awtrix3's specific IP:
+    #   to:
+    #     - ipBlock:
+    #         cidr: 192.168.1.100/32
+    - ports:
+        - port: 80
+          protocol: TCP
