@@ -57,26 +57,13 @@ jobs:
             .
 
       # -----------------------------------------------------------------
-      # Stage 1: Namespace and pull secret
+      # Stage 1: Apply manifests via kustomize
+      # (harbor-pull-secret and claude-oauth are managed by setup.sh)
       # -----------------------------------------------------------------
       - name: Apply namespace
         run: kubectl apply -f k8s/namespace.yaml
 
-      - name: Recreate Harbor pull secret
-        env:
-          HARBOR_USER: ${{ vars.HARBOR_USER }}
-          HARBOR_TOKEN: ${{ secrets.HARBOR_TOKEN }}
-        run: |
-          kubectl create secret docker-registry harbor-pull-secret \
-            --namespace awtrix-claude \
-            --docker-server=harbor.int.bourkey.dev \
-            --docker-username="$HARBOR_USER" \
-            --docker-password="$HARBOR_TOKEN" \
-            --dry-run=client -o yaml | kubectl apply -f -
 
-      # -----------------------------------------------------------------
-      # Stage 2: Apply manifests via kustomize
-      # -----------------------------------------------------------------
       - name: Install kustomize
         env:
           KUSTOMIZE_VERSION: "5.4.3"
