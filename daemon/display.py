@@ -44,7 +44,7 @@ def build_payload(
         "lifetime": math.ceil(poll_interval * 2.5),
     }
     if icon:
-        payload["icon"] = icon
+        payload["icon"] = int(icon) if icon.isdigit() else icon
     return payload
 
 
