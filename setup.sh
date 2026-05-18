@@ -10,34 +10,26 @@ die()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 # ---- pre-flight ----
-command -v kubectl  >/dev/null 2>&1 || die "kubectl not found in PATH"
-command -v security >/dev/null 2>&1 || die "'security' command not found — this script requires macOS"
-command -v python3  >/dev/null 2>&1 || die "python3 not found in PATH"
+command -v kubectl >/dev/null 2>&1 || die "kubectl not found in PATH"
+command -v claude  >/dev/null 2>&1 || die "claude not found in PATH — install Claude Code first"
 
 kubectl cluster-info >/dev/null 2>&1 || die "kubectl cannot reach the cluster — check your kubeconfig"
 
 kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || \
   die "Namespace '$NAMESPACE' not found. Create it first: kubectl apply -f k8s/namespace.yaml"
 
-# ---- OAuth refresh token ----
-info "Reading Claude Code credentials from macOS Keychain..."
-CREDS_JSON=$(security find-generic-password -s "Claude Code-credentials" -a "$(whoami)" -w 2>/dev/null) || \
-  die "Keychain entry 'Claude Code-credentials' not found. Ensure Claude Code is installed and logged in."
+# ---- OAuth token ----
+info "Generating a long-lived OAuth token via 'claude setup-token'..."
+info "(A browser window will open to authorise the token)"
+OAUTH_TOKEN=$(claude setup-token 2>/dev/null | tail -1) || \
+  die "Failed to generate OAuth token — ensure Claude Code is installed and you have a Pro/Max/Teams/Enterprise subscription"
 
-REFRESH_TOKEN=$(python3 -c '
-import sys, json
-try:
-    d = json.loads(sys.stdin.read())
-    print(d["claudeAiOauth"]["refreshToken"])
-except (KeyError, json.JSONDecodeError) as e:
-    sys.exit(f"Failed to parse credentials: {e}")
-' <<<"$CREDS_JSON") || die "Could not extract refreshToken"
+[ -n "$OAUTH_TOKEN" ] || die "claude setup-token produced no output"
 
 info "Creating/updating OAuth secret '$OAUTH_SECRET'..."
 kubectl create secret generic "$OAUTH_SECRET" \
   --namespace="$NAMESPACE" \
-  --from-literal=OAUTH_REFRESH_TOKEN="$REFRESH_TOKEN" \
-  --from-literal=OAUTH_CLIENT_ID="" \
+  --from-literal=CLAUDE_CODE_OAUTH_TOKEN="$OAUTH_TOKEN" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 # ---- Harbor pull secret ----

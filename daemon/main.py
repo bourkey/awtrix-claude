@@ -13,7 +13,6 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Optional
 
 from display import build_payload, push
-from oauth_token import TokenState, exchange
 from poller import poll
 
 # ---------------------------------------------------------------------------
@@ -47,7 +46,6 @@ log = logging.getLogger(__name__)
 
 # Written by asyncio thread, read by health server thread.
 # Assignments to a single Python name are atomic under CPython's GIL.
-# If running under free-threaded Python (3.13+ no-GIL), add a threading.Lock.
 _last_cycle_at: float = 0.0
 _poll_interval: int = 60
 
@@ -120,13 +118,12 @@ async def main() -> None:
 
     _setup_logging()
 
-    refresh_token = _require("OAUTH_REFRESH_TOKEN")
+    oauth_token = _require("CLAUDE_CODE_OAUTH_TOKEN")
     awtrix_ip = _validated_ip(_require("AWTRIX_IP"))
 
     awtrix_port = os.environ.get("AWTRIX_PORT", "").strip() or "80"
     app_name = os.environ.get("AWTRIX_APP_NAME", "claude").strip()
     icon = _optional("AWTRIX_ICON")
-    client_id = _optional("OAUTH_CLIENT_ID")
     _poll_interval = _validated_poll_interval()
 
     awtrix_url = f"http://{awtrix_ip}:{awtrix_port}/api/custom?name={app_name}"
@@ -135,9 +132,7 @@ async def main() -> None:
 
     threading.Thread(target=_run_health_server, daemon=True).start()
 
-    # expires_at=0 forces an immediate refresh before the first poll.
-    state = TokenState(access_token="", refresh_token=refresh_token, expires_at=0.0)
-    _last_cycle_at = time.time()  # start healthy; first real cycle updates it
+    _last_cycle_at = time.time()
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -149,38 +144,9 @@ async def main() -> None:
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, _on_signal)
 
-    # Define once outside the loop — closure over `state` (nonlocal) and `client_id`.
-    async def _on_401() -> Optional[str]:
-        nonlocal state
-        try:
-            state = await exchange(state, client_id, stop=stop)
-            return state.access_token
-        except Exception:
-            return None
-
     while not stop.is_set():
+        usage = await poll(oauth_token)
 
-        # --- token refresh phase ---
-        if state.needs_refresh():
-            try:
-                state = await exchange(state, client_id, stop=stop)
-            except SystemExit:
-                raise
-            except Exception as exc:
-                log.error("event=token_refresh_failed error=%r skipping_cycle=true", exc)
-                try:
-                    await asyncio.wait_for(stop.wait(), timeout=float(_poll_interval))
-                except asyncio.TimeoutError:
-                    pass
-                continue
-
-        if stop.is_set():
-            break
-
-        # --- poll phase ---
-        usage = await poll(state.access_token, _on_401)
-
-        # --- push phase ---
         if usage is not None:
             payload = build_payload(
                 session_pct=usage.session_pct,
@@ -195,9 +161,6 @@ async def main() -> None:
                 usage.weekly_pct,
             )
 
-        # Update liveness timestamp after every completed cycle (success or API error).
-        # Three consecutive failures will eventually cause the liveness probe to fail
-        # and K8s to restart the pod — this is intentional behaviour.
         _last_cycle_at = time.time()
 
         try:
