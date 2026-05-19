@@ -14,10 +14,10 @@ spec:
         app: awtrix-claude
     spec:
       imagePullSecrets:
-        - name: harbor-pull-secret
+        - name: registry-pull-secret
       containers:
         - name: daemon
-          image: harbor.int.bourkey.dev/awtrix-claude/daemon:latest
+          image: your-registry/awtrix-claude/daemon:latest  # replace with your registry
           envFrom:
             - configMapRef:
                 name: awtrix-claude-config

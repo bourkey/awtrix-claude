@@ -3,8 +3,7 @@ set -euo pipefail
 
 NAMESPACE="awtrix-claude"
 OAUTH_SECRET="claude-oauth"
-HARBOR_SECRET="harbor-pull-secret"
-HARBOR_REGISTRY="harbor.int.bourkey.dev"
+REGISTRY_SECRET="registry-pull-secret"
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "==> $*"; }
@@ -21,10 +20,13 @@ kubectl get namespace "$NAMESPACE" >/dev/null 2>&1 || \
 # ---- OAuth token ----
 info "Generating a long-lived OAuth token via 'claude setup-token'..."
 info "(A browser window will open to authorise the token)"
-OAUTH_TOKEN=$(claude setup-token 2>/dev/null | tail -1) || \
-  die "Failed to generate OAuth token — ensure Claude Code is installed and you have a Pro/Max/Teams/Enterprise subscription"
+info "Run the following command in your terminal, copy the token it prints, then paste it here:"
+info "  claude setup-token"
+echo ""
+read -rp "Paste token: " OAUTH_TOKEN
+OAUTH_TOKEN="${OAUTH_TOKEN//[$'\t\r\n ']}"  # strip whitespace
 
-[ -n "$OAUTH_TOKEN" ] || die "claude setup-token produced no output"
+[ -n "$OAUTH_TOKEN" ] || die "no token provided"
 
 info "Creating/updating OAuth secret '$OAUTH_SECRET'..."
 kubectl create secret generic "$OAUTH_SECRET" \
@@ -32,21 +34,23 @@ kubectl create secret generic "$OAUTH_SECRET" \
   --from-literal=CLAUDE_CODE_OAUTH_TOKEN="$OAUTH_TOKEN" \
   --dry-run=client -o yaml | kubectl apply -f -
 
-# ---- Harbor pull secret ----
-info "Harbor registry credentials"
-read -rp  "Harbor username: " HARBOR_USER
-read -rsp "Harbor password: " HARBOR_PASSWORD
+# ---- Registry pull secret ----
+info "Container registry credentials"
+read -rp  "Registry server (e.g. ghcr.io): " REGISTRY_SERVER
+read -rp  "Registry username: " REGISTRY_USER
+read -rsp "Registry password/token: " REGISTRY_PASSWORD
 echo
 
-info "Creating/updating Harbor pull secret '$HARBOR_SECRET'..."
-kubectl create secret docker-registry "$HARBOR_SECRET" \
+info "Creating/updating registry pull secret '$REGISTRY_SECRET'..."
+kubectl create secret docker-registry "$REGISTRY_SECRET" \
   --namespace="$NAMESPACE" \
-  --docker-server="$HARBOR_REGISTRY" \
-  --docker-username="$HARBOR_USER" \
-  --docker-password="$HARBOR_PASSWORD" \
+  --docker-server="$REGISTRY_SERVER" \
+  --docker-username="$REGISTRY_USER" \
+  --docker-password="$REGISTRY_PASSWORD" \
   --dry-run=client -o yaml | kubectl apply -f -
 
 info "Done."
 info "Next steps:"
 info "  1. Edit k8s/configmap.yaml — set AWTRIX_IP to your Awtrix3's address"
-info "  2. kubectl apply -k k8s/"
+info "  2. Edit k8s/deployment.yaml — set the image to your registry path"
+info "  3. kubectl apply -k k8s/"
