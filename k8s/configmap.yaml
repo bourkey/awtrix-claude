@@ -4,7 +4,7 @@ metadata:
   name: awtrix-claude-config
   namespace: awtrix-claude
 data:
-  AWTRIX_IP: "192.168.1.100"   # update to your Awtrix3's IP address
+  AWTRIX_IP: "192.168.67.6"
   AWTRIX_PORT: "80"
   AWTRIX_APP_NAME: "claude"
   AWTRIX_ICON: "74643"          # LaMetric icon ID; browse at developer.lametric.com/icons
